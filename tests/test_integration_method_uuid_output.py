@@ -87,6 +87,7 @@ class TestMethodExecutionWithUUID:
         mock_ctx = Mock(spec=FlowCtx)
         mock_ctx.method_kind = MethodKind.TrainingOptimization
         mock_ctx.exceptions = []
+        mock_ctx.help_mode = False  # Not in help mode
         mock_ctx.stdout = captured_stdout
         
         # Create a mock report with UUID
@@ -162,6 +163,7 @@ class TestMethodExecutionWithUUID:
             mock_ctx = Mock()
             mock_ctx.method_kind = MethodKind.TrainingOptimization
             mock_ctx.exceptions = []
+            mock_ctx.help_mode = False  # Not in help mode
             mock_ctx.stdout = captured_stdout
             
             # Mock report with test UUID

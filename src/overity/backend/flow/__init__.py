@@ -220,6 +220,11 @@ def _dmq_guard(fkt):
     return call
 
 
+def _is_help_requested() -> bool:
+    """Check if --help or -h is in sys.argv."""
+    return "--help" in sys.argv or "-h" in sys.argv
+
+
 def init(ctx: FlowCtx, method_path: Path, run_mode: RunMode):
     log.info(f"Initialize API for method {method_path}")
     date_started = dt.now()
@@ -227,6 +232,11 @@ def init(ctx: FlowCtx, method_path: Path, run_mode: RunMode):
     # Set run mode
     ctx.run_mode = run_mode
     log.info(f"Running in mode: {run_mode}")
+
+    # Check if help is requested - if so, skip report creation
+    ctx.help_mode = _is_help_requested()
+    if ctx.help_mode:
+        log.info("Help mode detected - skipping report creation")
 
     # Detect execution stage
     ctx.stage = b_env.execution_stage()
@@ -253,297 +263,304 @@ def init(ctx: FlowCtx, method_path: Path, run_mode: RunMode):
 
     log.info(f"Method identification: {ctx.method_slug} ({ctx.method_kind.value})")
 
-    # Initialize report and environment information
-    ctx.report = MethodReport.default(
-        uuid=ctx.storage.method_report_uuid_get(ctx.method_kind),
-        program=ctx.pinfo.slug,
-        method_info=ctx.method_info,
-        date_started=date_started,
-        stage=ctx.stage,
-    )
-
-    ctx.report.environment = {
-        "installed_packages": b_env.installed_packages(),
-        **b_env.platform_info(),
-    }
-
-    # Add lib folder to python path
-    log.info(f"Add lib folder to python path: {ctx.storage.lib()}")
-    sys.path.append(str(ctx.storage.lib()))
-
-    # Get versioning status and information for ingredients
-    log.info("Get versioning status and information for ingredients")
-    ingredients_version_status = ctx.storage.ingredients_version_status()
-    ingredients_version_info = (
-        ctx.storage.ingredients_version_info()
-        if ingredients_version_status != VersioningStatus.NotVersioned
-        else None
-    )
-
-    catalyst_version_status = ctx.storage.catalyst_version_status()
-    catalyst_version_info = (
-        ctx.storage.catalyst_version_info()
-        if catalyst_version_status != VersioningStatus.NotVersioned
-        else None
-    )
-
-    log.info(f"-> Ingredients versioning status: {ingredients_version_status.value}")
-    log.info(f"-> Ingredients versioning info: {ingredients_version_info!r}")
-    log.info(f"-> Catalyst versioning status: {catalyst_version_status.value}")
-    log.info(f"-> Catalyst versioning info: {catalyst_version_info!r}")
-
-    if ctx.stage == MethodExecutionStage.Operation:
-        if ingredients_version_status != VersioningStatus.Clean:
-            raise VersioningInconsistencyError()
-
-    else:
-        if ingredients_version_status != VersioningStatus.Clean:
-            log.warning(
-                f"Versioning of the ingredients folder is: {ingredients_version_status.value!r}. Traceability may not be guarenteed"
-            )
-
-    # Initialize run traceability information
-    # TODO: For other types
-    # TODO: This is ugly.
-    if ctx.method_kind == MethodKind.TrainingOptimization:
-        ctx.report.method_key = ArtifactKey(
-            kind=ArtifactKind.TrainingOptimizationMethod, id=ctx.method_slug
-        )
-        ctx.report.report_key = ArtifactKey(
-            kind=ArtifactKind.OptimizationReport, id=ctx.report.uuid
-        )
-        ctx.report.run_key = ArtifactKey(
-            kind=ArtifactKind.OptimizationRun, id=ctx.report.uuid
+    # In help mode, skip all report creation and related initialization
+    # Just do minimal setup needed for argument parsing to work
+    if not ctx.help_mode:
+        # Initialize report and environment information
+        ctx.report = MethodReport.default(
+            uuid=ctx.storage.method_report_uuid_get(ctx.method_kind),
+            program=ctx.pinfo.slug,
+            method_info=ctx.method_info,
+            date_started=date_started,
+            stage=ctx.stage,
         )
 
-        # Add link between run and report
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.report_key,
-                b=ctx.report.run_key,
-                kind=ArtifactLinkKind.ReportFor,
-            )
+        ctx.report.environment = {
+            "installed_packages": b_env.installed_packages(),
+            **b_env.platform_info(),
+        }
+
+        # Add lib folder to python path
+        log.info(f"Add lib folder to python path: {ctx.storage.lib()}")
+        sys.path.append(str(ctx.storage.lib()))
+
+        # Get versioning status and information for ingredients
+        log.info("Get versioning status and information for ingredients")
+        ingredients_version_status = ctx.storage.ingredients_version_status()
+        ingredients_version_info = (
+            ctx.storage.ingredients_version_info()
+            if ingredients_version_status != VersioningStatus.NotVersioned
+            else None
         )
 
-        # Add link between run and method
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.run_key,
-                b=ctx.report.method_key,
-                kind=ArtifactLinkKind.MethodUse,
-            )
+        catalyst_version_status = ctx.storage.catalyst_version_status()
+        catalyst_version_info = (
+            ctx.storage.catalyst_version_info()
+            if catalyst_version_status != VersioningStatus.NotVersioned
+            else None
         )
 
-        # Add versioning information for method
-        if ingredients_version_info is not None:
-            ctx.report.traceability_graph.metadata_store(
-                ctx.report.method_key,
-                "commit",
-                ingredients_version_info,
-            )
-
-    elif ctx.method_kind == MethodKind.Preparation:
-        ctx.report.method_key = ArtifactKey(
-            kind=ArtifactKind.PreparationMethod, id=ctx.method_slug
-        )
-
-        ctx.report.report_key = ArtifactKey(
-            kind=ArtifactKind.PreparationReport, id=ctx.report.uuid
-        )
-
-        ctx.report.run_key = ArtifactKey(
-            kind=ArtifactKind.PreparationRun, id=ctx.report.uuid
-        )
-
-        # Add link between run and report
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.report_key,
-                b=ctx.report.run_key,
-                kind=ArtifactLinkKind.ReportFor,
-            )
-        )
-
-        # Add link between run and method
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.run_key,
-                b=ctx.report.method_key,
-                kind=ArtifactLinkKind.MethodUse,
-            )
-        )
-
-        # Add versioning information for method
-        if ingredients_version_info is not None:
-            ctx.report.traceability_graph.metadata_store(
-                ctx.report.method_key,
-                "commit",
-                ingredients_version_info,
-            )
-
-    elif ctx.method_kind == MethodKind.MeasurementQualification:
-        ctx.report.method_key = ArtifactKey(
-            kind=ArtifactKind.MeasurementQualificationMethod, id=ctx.method_slug
-        )
-        ctx.report.report_key = ArtifactKey(
-            kind=ArtifactKind.ExecutionReport, id=ctx.report.uuid
-        )
-        ctx.report.run_key = ArtifactKey(
-            kind=ArtifactKind.ExecutionRun, id=ctx.report.uuid
-        )
-
-        # Add link between run and report
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.report_key,
-                b=ctx.report.run_key,
-                kind=ArtifactLinkKind.ReportFor,
-            )
-        )
-
-        # Add link between run and method
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.run_key,
-                b=ctx.report.method_key,
-                kind=ArtifactLinkKind.MethodUse,
-            )
-        )
-
-        # Add versioning information for method
-        if ingredients_version_info is not None:
-            ctx.report.traceability_graph.metadata_store(
-                ctx.report.method_key,
-                "commit",
-                ingredients_version_info,
-            )
-
-    elif ctx.method_kind == MethodKind.Analysis:
-        ctx.report.method_key = ArtifactKey(
-            kind=ArtifactKind.AnalysisMethod, id=ctx.method_slug
-        )
-        ctx.report.report_key = ArtifactKey(
-            kind=ArtifactKind.AnalysisReport, id=ctx.report.uuid
-        )
-        ctx.report.run_key = ArtifactKey(
-            kind=ArtifactKind.AnalysisRun, id=ctx.report.uuid
-        )
-
-        # Add link between run and report
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.report_key,
-                b=ctx.report.run_key,
-                kind=ArtifactLinkKind.MethodUse,
-            )
-        )
-
-        # Add link between run and method
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.run_key,
-                b=ctx.report.method_key,
-                kind=ArtifactLinkKind.MethodUse,
-            )
-        )
-
-        # Add versioning information for this method
-        if ingredients_version_info is not None:
-            ctx.report.traceability_graph.metadata_store(
-                ctx.report.method_key,
-                "commit",
-                ingredients_version_info,
-            )
-
-    else:
-        raise NotImplementedError
-
-    # Initialize logger
-    root_log = logging.getLogger("")
-    root_log.addHandler(LogArrayHandler(report=ctx.report))
-
-    stdout_log = logging.getLogger("stdout")
-    stderr_log = logging.getLogger("stderr")
-
-    # Save stdout
-    ctx.stdout = sys.stdout
-
-    # Redirect stdout and stderr...
-    sys.stdout = LoggerWriter(stdout_log, logging.INFO)
-    sys.stderr = LoggerWriter(stderr_log, logging.ERROR)
-
-    # Set exception handler to store exceptions in context
-    sys.excepthook = partial(exception_handler, ctx)
-
-    # Add exit handler to save report file
-    atexit.register(exit_handler, ctx)
-
-    # For DMQ Method, extract bench information
-    if ctx.method_kind == MethodKind.MeasurementQualification:
-        bench_slug = (
-            b_env.bench()
-        )  # Get bench slug from OVERITY_BENCH env var, raise exception if not defined
         log.info(
-            f"Running a measurement/qualification method. Load bench information for {bench_slug}"
+            f"-> Ingredients versioning status: {ingredients_version_status.value}"
         )
+        log.info(f"-> Ingredients versioning info: {ingredients_version_info!r}")
+        log.info(f"-> Catalyst versioning status: {catalyst_version_status.value}")
+        log.info(f"-> Catalyst versioning info: {catalyst_version_info!r}")
 
-        ctx.bench_infos = b_bench.load_bench_infos(ctx.pdir, bench_slug)
-        ctx.bench_abstraction = b_bench.load_bench_abstraction_infos(
-            ctx.pdir, ctx.bench_infos.abstraction_slug
-        )
-        ctx.bench_instance = b_bench.instanciate(
-            program_path=ctx.pdir,
-            bench_slug=bench_slug,
-            storage=ctx.storage,
-        )
+        if ctx.stage == MethodExecutionStage.Operation:
+            if ingredients_version_status != VersioningStatus.Clean:
+                raise VersioningInconsistencyError()
 
-        # -> Traceability information
-        k_bench = ArtifactKey(kind=ArtifactKind.BenchInstanciation, id=bench_slug)
-        k_abstr = ArtifactKey(
-            kind=ArtifactKind.BenchAbstraction, id=ctx.bench_infos.abstraction_slug
-        )
+        else:
+            if ingredients_version_status != VersioningStatus.Clean:
+                log.warning(
+                    f"Versioning of the ingredients folder is: {ingredients_version_status.value!r}. Traceability may not be guarenteed"
+                )
 
-        ctx.report.traceability_graph.add(
-            ArtifactLink(a=k_bench, b=k_abstr, kind=ArtifactLinkKind.InstanciateBench)
-        )
-        ctx.report.traceability_graph.add(
-            ArtifactLink(
-                a=ctx.report.run_key, b=k_bench, kind=ArtifactLinkKind.BenchUse
+        # Initialize run traceability information
+        # TODO: For other types
+        # TODO: This is ugly.
+        if ctx.method_kind == MethodKind.TrainingOptimization:
+            ctx.report.method_key = ArtifactKey(
+                kind=ArtifactKind.TrainingOptimizationMethod, id=ctx.method_slug
             )
-        )
-
-        if ingredients_version_info is not None:
-            ctx.report.traceability_graph.metadata_store(
-                k_bench, "commit", catalyst_version_info
+            ctx.report.report_key = ArtifactKey(
+                kind=ArtifactKind.OptimizationReport, id=ctx.report.uuid
+            )
+            ctx.report.run_key = ArtifactKey(
+                kind=ArtifactKind.OptimizationRun, id=ctx.report.uuid
             )
 
-            ctx.report.traceability_graph.metadata_store(
-                k_abstr, "commit", ingredients_version_info
+            # Add link between run and report
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.report_key,
+                    b=ctx.report.run_key,
+                    kind=ArtifactLinkKind.ReportFor,
+                )
             )
 
-        # -> Log some infos
-        log.info("Bench information:")
-        log.info(
-            f" - Name:               {ctx.bench_infos.display_name} ({bench_slug})"
-        )
-        log.info(
-            f" - Instanciates:       {ctx.bench_abstraction.display_name} ({ctx.bench_abstraction.slug})"
-        )
-        log.info(f" - Compatible tags:    {ctx.bench_instance.compatible_tags}")
-        log.info(f" - Compatible targets: {ctx.bench_instance.compatible_targets}")
-        log.info(f" - Capabilities:       {ctx.bench_instance.capabilities}")
+            # Add link between run and method
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.run_key,
+                    b=ctx.report.method_key,
+                    kind=ArtifactLinkKind.MethodUse,
+                )
+            )
 
-        # -> Start bench
-        log.info("Start the bench")
-        ctx.bench_instance.bench_start()
+            # Add versioning information for method
+            if ingredients_version_info is not None:
+                ctx.report.traceability_graph.metadata_store(
+                    ctx.report.method_key,
+                    "commit",
+                    ingredients_version_info,
+                )
 
-        # -> Sanity check
-        log.info("Sanity check for bench")
-        ctx.bench_instance.sanity_check()
+        elif ctx.method_kind == MethodKind.Preparation:
+            ctx.report.method_key = ArtifactKey(
+                kind=ArtifactKind.PreparationMethod, id=ctx.method_slug
+            )
 
-        # -> Set initial state
-        log.info("Set initial state for bench")
-        ctx.bench_instance.state_initial()
+            ctx.report.report_key = ArtifactKey(
+                kind=ArtifactKind.PreparationReport, id=ctx.report.uuid
+            )
+
+            ctx.report.run_key = ArtifactKey(
+                kind=ArtifactKind.PreparationRun, id=ctx.report.uuid
+            )
+
+            # Add link between run and report
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.report_key,
+                    b=ctx.report.run_key,
+                    kind=ArtifactLinkKind.ReportFor,
+                )
+            )
+
+            # Add link between run and method
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.run_key,
+                    b=ctx.report.method_key,
+                    kind=ArtifactLinkKind.MethodUse,
+                )
+            )
+
+            # Add versioning information for method
+            if ingredients_version_info is not None:
+                ctx.report.traceability_graph.metadata_store(
+                    ctx.report.method_key,
+                    "commit",
+                    ingredients_version_info,
+                )
+
+        elif ctx.method_kind == MethodKind.MeasurementQualification:
+            ctx.report.method_key = ArtifactKey(
+                kind=ArtifactKind.MeasurementQualificationMethod, id=ctx.method_slug
+            )
+            ctx.report.report_key = ArtifactKey(
+                kind=ArtifactKind.ExecutionReport, id=ctx.report.uuid
+            )
+            ctx.report.run_key = ArtifactKey(
+                kind=ArtifactKind.ExecutionRun, id=ctx.report.uuid
+            )
+
+            # Add link between run and report
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.report_key,
+                    b=ctx.report.run_key,
+                    kind=ArtifactLinkKind.ReportFor,
+                )
+            )
+
+            # Add link between run and method
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.run_key,
+                    b=ctx.report.method_key,
+                    kind=ArtifactLinkKind.MethodUse,
+                )
+            )
+
+            # Add versioning information for method
+            if ingredients_version_info is not None:
+                ctx.report.traceability_graph.metadata_store(
+                    ctx.report.method_key,
+                    "commit",
+                    ingredients_version_info,
+                )
+
+        elif ctx.method_kind == MethodKind.Analysis:
+            ctx.report.method_key = ArtifactKey(
+                kind=ArtifactKind.AnalysisMethod, id=ctx.method_slug
+            )
+            ctx.report.report_key = ArtifactKey(
+                kind=ArtifactKind.AnalysisReport, id=ctx.report.uuid
+            )
+            ctx.report.run_key = ArtifactKey(
+                kind=ArtifactKind.AnalysisRun, id=ctx.report.uuid
+            )
+
+            # Add link between run and report
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.report_key,
+                    b=ctx.report.run_key,
+                    kind=ArtifactLinkKind.MethodUse,
+                )
+            )
+
+            # Add link between run and method
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.run_key,
+                    b=ctx.report.method_key,
+                    kind=ArtifactLinkKind.MethodUse,
+                )
+            )
+
+            # Add versioning information for this method
+            if ingredients_version_info is not None:
+                ctx.report.traceability_graph.metadata_store(
+                    ctx.report.method_key,
+                    "commit",
+                    ingredients_version_info,
+                )
+
+        else:
+            raise NotImplementedError
+
+        # Initialize logger
+        root_log = logging.getLogger("")
+        root_log.addHandler(LogArrayHandler(report=ctx.report))
+
+        stdout_log = logging.getLogger("stdout")
+        stderr_log = logging.getLogger("stderr")
+
+        # Save stdout
+        ctx.stdout = sys.stdout
+
+        # Redirect stdout and stderr...
+        sys.stdout = LoggerWriter(stdout_log, logging.INFO)
+        sys.stderr = LoggerWriter(stderr_log, logging.ERROR)
+
+        # Set exception handler to store exceptions in context
+        sys.excepthook = partial(exception_handler, ctx)
+
+        # Add exit handler to save report file
+        atexit.register(exit_handler, ctx)
+
+        # For DMQ Method, extract bench information
+        if ctx.method_kind == MethodKind.MeasurementQualification:
+            bench_slug = (
+                b_env.bench()
+            )  # Get bench slug from OVERITY_BENCH env var, raise exception if not defined
+            log.info(
+                f"Running a measurement/qualification method. Load bench information for {bench_slug}"
+            )
+
+            ctx.bench_infos = b_bench.load_bench_infos(ctx.pdir, bench_slug)
+            ctx.bench_abstraction = b_bench.load_bench_abstraction_infos(
+                ctx.pdir, ctx.bench_infos.abstraction_slug
+            )
+            ctx.bench_instance = b_bench.instanciate(
+                program_path=ctx.pdir,
+                bench_slug=bench_slug,
+                storage=ctx.storage,
+            )
+
+            # -> Traceability information
+            k_bench = ArtifactKey(kind=ArtifactKind.BenchInstanciation, id=bench_slug)
+            k_abstr = ArtifactKey(
+                kind=ArtifactKind.BenchAbstraction, id=ctx.bench_infos.abstraction_slug
+            )
+
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=k_bench, b=k_abstr, kind=ArtifactLinkKind.InstanciateBench
+                )
+            )
+            ctx.report.traceability_graph.add(
+                ArtifactLink(
+                    a=ctx.report.run_key, b=k_bench, kind=ArtifactLinkKind.BenchUse
+                )
+            )
+
+            if ingredients_version_info is not None:
+                ctx.report.traceability_graph.metadata_store(
+                    k_bench, "commit", catalyst_version_info
+                )
+
+                ctx.report.traceability_graph.metadata_store(
+                    k_abstr, "commit", ingredients_version_info
+                )
+
+            # -> Log some infos
+            log.info("Bench information:")
+            log.info(
+                f" - Name:               {ctx.bench_infos.display_name} ({bench_slug})"
+            )
+            log.info(
+                f" - Instanciates:       {ctx.bench_abstraction.display_name} ({ctx.bench_abstraction.slug})"
+            )
+            log.info(f" - Compatible tags:    {ctx.bench_instance.compatible_tags}")
+            log.info(f" - Compatible targets: {ctx.bench_instance.compatible_targets}")
+            log.info(f" - Capabilities:       {ctx.bench_instance.capabilities}")
+
+            # -> Start bench
+            log.info("Start the bench")
+            ctx.bench_instance.bench_start()
+
+            # -> Sanity check
+            log.info("Sanity check for bench")
+            ctx.bench_instance.sanity_check()
+
+            # -> Set initial state
+            log.info("Set initial state for bench")
+            ctx.bench_instance.state_initial()
 
     # Init is done!
     ctx.init_ok = True
@@ -559,6 +576,11 @@ def exception_handler(ctx: FlowCtx, exc_type, exc_value, exc_traceback):
 
 def exit_handler(ctx: FlowCtx):
     log.info("Exiting method execution")
+
+    # Skip report saving in help mode
+    if ctx.help_mode:
+        log.info("Help mode - skipping report save")
+        return
 
     if ctx.method_kind == MethodKind.MeasurementQualification:
         # Bench cleanup if in DMQ method
@@ -621,8 +643,9 @@ def describe_arguments(ctx):
 
     ctx.args = parser.context()
 
-    # Save context information
-    ctx.report.context = ctx.args
+    # Save context information (skip in help mode)
+    if not ctx.help_mode:
+        ctx.report.context = ctx.args
 
 
 @_api_guard

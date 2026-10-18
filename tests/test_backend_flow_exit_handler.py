@@ -22,6 +22,7 @@ class TestBackendFlowExitHandler:
         self.mock_ctx.init_ok = True
         self.mock_ctx.method_kind = MethodKind.TrainingOptimization
         self.mock_ctx.exceptions = []
+        self.mock_ctx.help_mode = False  # Not in help mode by default
         
         # Mock report
         self.mock_ctx.report = Mock()
