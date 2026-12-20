@@ -22,63 +22,108 @@ Please make sure to attach your PR with an existing issue, or create a new one.
 Development
 -----------
 
+### Environment
+
+The development environment is managed by the [Nix](https://nixos.org/) flake available at the root of the repository. It provides all the tools required to work on the project. Nix shall be installed on your system, with flakes support enabled.
+
+To enter the development environment, run from the repository root:
+
+```
+nix develop
+```
+
 ### Tools
 
-The project uses the following tools:
+Inside the development environment, the project relies on the following tools:
 
-- `hatch`: project management, virtual environment, packaging tools;
-- `pre-commit`: quality assurance for repo focusing on developer experience (DX).
+- `uv`: Python project and dependency management, virtual environments, packaging;
+- `just`: task runner exposing the common development commands.
 
-You can install these tools (one time only) using pip:
-
-```
-pip install hatch pre-commit
-```
-
-The first time you checkout the repository, make sure to configure `pre-commit` properly:
+Python dependencies, including development tooling, are declared in the `pyproject.toml` file, and pinned in the `uv.lock` lock file. The first time you enter the environment, and each time the dependencies change, synchronize the virtual environment using:
 
 ```
-pre-commit install
+just uv sync
 ```
 
-### Environments
+### Commands
 
-This project makes an extensive use of hatch's "environments" fulfilling various needs:
+The common development tasks are exposed as `just` recipes:
 
-#### `docs` environment
+#### Documentation
 
-This environment allow to build the project's documentation using `mkdocs`. To build the project documentation, simply run:
+Build the project documentation using `mkdocs`:
 
 ```
-hatch run docs:build
+just docs
 ```
 
 Generated documentation shall be available in the `site` output folder.
 
+#### Tests
 
-#### `types` environment
-
-This auxiliary environment uses `mypy` for type checking.
-
-You can run the type checker using:
+Run the test suite, with coverage measurement enabled:
 
 ```
-hatch run types:check
+just test
 ```
 
-#### `lint` environment
+The default Python version is used. To run the tests with another supported Python version, indicate it as a recipe parameter:
 
-This environment contains the `ruff` linter as well as the `black` formatter. These shall be already run by `pre-commit` when comitting to the repository.
+```
+just test 3.12
+```
 
-Behind the scenes, the `pre-commit` hooks makes use of the following commands:
+To run the tests for all supported Python versions and print a summary table:
 
-- Lint the code using `ruff`: `hatch run lint:code-rules`
-- Format the code using `black`: `hatch run lint:code-format`
+```
+just test-all
+```
 
+#### Type checking
+
+Run the `mypy` type checker on the source code:
+
+```
+just lint-types
+```
+
+#### Linting and formatting
+
+Lint the code using `ruff`:
+
+```
+just lint-rules
+```
+
+Format the code using `black`:
+
+```
+just lint-format
+```
+
+Check that source file headers follow the required format (see below):
+
+```
+just lint-headers
+```
+
+#### Packaging
+
+Build the project package:
+
+```
+just build
+```
+
+The `just uv` recipe may also be used to pass any command to `uv`, for instance:
+
+```
+just uv run python
+```
 
 ### File header
 
-Please use the following header format for source files:
+Each Python source file shall include a module docstring following the header format below. This header is checked by the `just lint-headers` command:
 
 ```
 [Main file title]
@@ -95,15 +140,30 @@ Please use the following header format for source files:
 Optional file description and documentation
 ```
 
-Here is an example:
+Here is a complete example:
 
 ```
+"""
 This file is here for this
 ==========================
 
 **August 2025**
 
-- John Doe (john.doe@mail.com)
+- John Doe (john.doe@mail.com) : Initial version
+
+> This file is part of the Overity.ai project, and is licensed under
+> the terms of the Apache 2.0 license. See the LICENSE file for more
+> information.
+
+This is the optional file description.
+"""
 ```
+
+Please note that:
+
+- The `=` underline shall be as long as the title text;
+- The date shall use the English month name, and a four digit year;
+- An optional contribution note may be added after each author's mail, after a colon;
+- The license block shall match exactly the text shown above.
 
 You can omit your mail if you do not want to share it.
