@@ -48,6 +48,8 @@ class FlowCtx:
     storage: LocalStorage
     report: MethodReport
 
+    help_mode: bool  # True if --help or -h was requested
+
     method_path: Path  # Path to current method
     method_slug: str
     method_kind: MethodKind
@@ -88,6 +90,7 @@ class FlowCtx:
             stage=None,
             storage=None,
             report=None,
+            help_mode=False,
             method_path=None,
             method_slug=None,
             method_kind=None,
