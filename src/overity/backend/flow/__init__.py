@@ -114,6 +114,12 @@ class LoggerWriter:
         # Flush method is required but can be a no-op
         pass
 
+    def isatty(self):
+        # Replacing sys.stdout/sys.stderr with a LoggerWriter breaks libraries
+        # checking for a terminal (e.g. tqdm, click, colorama). Report that
+        # this writer is never a tty.
+        return False
+
 
 class ModelPackageBuilder:
     def __init__(
