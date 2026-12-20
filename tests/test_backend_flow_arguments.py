@@ -301,6 +301,49 @@ class TestArgumentParser:
             assert self.parser.parsed_vars["input-file"] == "data.txt"
             assert self.parser.parsed_vars["output.dir"] == "./results"
 
+    def test_parse_args_standalone_option_with_dash_real_argparse(self):
+        """Regression test: options with dashes in their name must be retrievable with the schema name.
+
+        argparse converts internal '-' to '_' when inferring the namespace
+        attribute for options. The parser must explicitly set dest so the
+        parsed values are keyed by the name used in vapi.argument().
+        """
+        self.parser.add_option("my-argument", "This is an argument", "default")
+
+        with patch("sys.argv", ["method", "--my-argument", "42"]):
+            self.parser._parse_args_standalone()
+
+        assert self.parser.parsed_vars["my-argument"] == "42"
+
+    def test_parse_args_standalone_option_with_dash_uses_default(self):
+        """Test that an option with a dash falls back to its default value."""
+        self.parser.add_option("my-argument", "This is an argument", "default")
+
+        with patch("sys.argv", ["method"]):
+            self.parser._parse_args_standalone()
+
+        assert self.parser.parsed_vars["my-argument"] == "default"
+
+    def test_parse_args_standalone_flag_and_list_with_dash_real_argparse(self):
+        """Test flags and lists with dashes in their name with real argparse."""
+        self.parser.add_flag("my-flag", "A flag")
+        self.parser.add_list("my-list", "A list")
+
+        with patch("sys.argv", ["method", "--my-flag", "--my-list", "a", "b"]):
+            self.parser._parse_args_standalone()
+
+        assert self.parser.parsed_vars["my-flag"] is True
+        assert self.parser.parsed_vars["my-list"] == ["a", "b"]
+
+    def test_parse_args_standalone_positional_with_dash_real_argparse(self):
+        """Test positional arguments with dashes in their name with real argparse."""
+        self.parser.add_argument("pos-name", "A positional argument")
+
+        with patch("sys.argv", ["method", "value"]):
+            self.parser._parse_args_standalone()
+
+        assert self.parser.parsed_vars["pos-name"] == "value"
+
     def test_argument_parser_with_complex_schema(self):
         """Test ArgumentParser with a complex schema containing all argument types."""
         # Setup complex schema

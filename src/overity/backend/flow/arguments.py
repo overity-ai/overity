@@ -66,15 +66,27 @@ class ArgumentParser:
             if isinstance(item, ArgumentSchema):
                 parser.add_argument(item.name, help=item.help)
             elif isinstance(item, OptionSchema):
+                # Explicitly set dest so that the namespace attribute matches
+                # the schema name. Otherwise, argparse converts internal '-'
+                # characters to '_', e.g. '--my-argument' would populate the
+                # 'my_argument' attribute.
                 parser.add_argument(
-                    f"--{item.name}", default=item.default, help=item.help
+                    f"--{item.name}",
+                    dest=item.name,
+                    default=item.default,
+                    help=item.help,
                 )
             elif isinstance(item, FlagSchema):
                 parser.add_argument(
-                    f"--{item.name}", action="store_true", help=item.help
+                    f"--{item.name}",
+                    dest=item.name,
+                    action="store_true",
+                    help=item.help,
                 )
             elif isinstance(item, ListSchema):
-                parser.add_argument(f"--{item.name}", nargs="+", help=item.help)
+                parser.add_argument(
+                    f"--{item.name}", dest=item.name, nargs="+", help=item.help
+                )
 
         # Parse arguments
         args = parser.parse_args()
