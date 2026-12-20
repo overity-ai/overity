@@ -3,7 +3,7 @@
 This file documents the commands used for development tasks in the Overity.ai project.
 
 ## Type Checking
-- `hatch run types:check`: Run mypy for type checking.
+- `just lint-types`: Run mypy for type checking.
 
 ## Linting and Formatting
 - `just lint-rules`: Lint the code using ruff.
