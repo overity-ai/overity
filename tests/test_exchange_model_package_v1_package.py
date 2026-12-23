@@ -12,6 +12,7 @@ from overity.exchange.model_package_v1.package import (
     package_archive_create,
     metadata_load,
     model_load,
+    model_file_extract,
 )
 from overity.exchange import integrity
 from overity.model.ml_model.metadata import (
@@ -832,3 +833,128 @@ class TestModelPackageV1Package:
             model_file_path.unlink()
             config_path.unlink()
             docs_path.unlink()
+
+    def test_model_file_extract(self):
+        """Test extracting only the model file from a package archive."""
+        # Create temporary model file
+        with tempfile.NamedTemporaryFile(suffix=".onnx", delete=False) as f:
+            f.write(b"fake model content")
+            model_file_path = Path(f.name)
+
+        # Create temporary attachment file
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
+            f.write("This is attachment content")
+            attachment_path = Path(f.name)
+
+        try:
+            # Create metadata with an attachment
+            metadata = MLModelMetadata(
+                name="Test Model",
+                version="1.0.0",
+                authors=[MLModelAuthor(name="John Doe", email="john@example.com")],
+                maintainers=[
+                    MLModelMaintainer(name="Jane Smith", email="jane@example.com")
+                ],
+                target="test-target",
+                exchange_format="onnx",
+                model_file="model.onnx",
+                attachments=[
+                    AttachmentMetadata(
+                        filename=attachment_path.name,
+                        sha256_hash="dummy_hash",
+                        mimetype="text/plain",
+                    )
+                ],
+            )
+
+            # Create package info
+            package_info = MLModelPackage(
+                metadata=metadata,
+                model_file_path=model_file_path,
+                attachments_files=[attachment_path],
+            )
+
+            # Create output path
+            with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as f:
+                output_path = Path(f.name)
+
+            # Create extraction target directory
+            with tempfile.TemporaryDirectory() as target_dir:
+                target_path = Path(target_dir)
+
+                try:
+                    # Create package archive
+                    package_archive_create(package_info, output_path)
+
+                    # Extract the model file only
+                    loaded_metadata, extracted_path = model_file_extract(
+                        output_path, target_path
+                    )
+
+                    # Verify metadata
+                    assert isinstance(loaded_metadata, MLModelMetadata)
+                    assert loaded_metadata.name == "Test Model"
+                    assert loaded_metadata.model_file == "model.onnx"
+
+                    # Verify the model file was extracted with correct content
+                    assert extracted_path == target_path / "model.onnx"
+                    assert extracted_path.exists()
+                    assert extracted_path.read_bytes() == b"fake model content"
+
+                    # Verify the attachment was NOT extracted
+                    assert len(list(target_path.glob("attachments/*"))) == 0
+                finally:
+                    output_path.unlink()
+        finally:
+            model_file_path.unlink()
+            attachment_path.unlink()
+
+    def test_model_file_extract_missing_model_file(self):
+        """Test that extracting the model file fails when it is missing from archive."""
+        # Create a temporary archive with metadata but without the expected model file
+        metadata = MLModelMetadata(
+            name="Test Model",
+            version="1.0.0",
+            authors=[MLModelAuthor(name="John Doe", email="john@example.com")],
+            maintainers=[
+                MLModelMaintainer(name="Jane Smith", email="jane@example.com")
+            ],
+            target="test-target",
+            exchange_format="onnx",
+            model_file="missing_model.onnx",  # This file won't be in the archive
+        )
+
+        # Create temporary metadata file
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", delete=False
+        ) as tmp_meta:
+            meta_path = Path(tmp_meta.name)
+
+        # Write metadata to temporary file
+        from overity.exchange.model_package_v1.metadata import to_file
+
+        to_file(metadata, meta_path)
+
+        # Create archive file
+        with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as f:
+            archive_path = Path(f.name)
+
+        # Create target directory
+        with tempfile.TemporaryDirectory() as target_dir:
+            target_path = Path(target_dir)
+
+            try:
+                # Create archive with only metadata
+                with tarfile.open(archive_path, "w:gz") as archive:
+                    archive.add(meta_path, arcname="model-metadata.json")
+
+                # Try to extract the model file - should fail because it is missing
+                with pytest.raises(MalformedModelPackage) as exc_info:
+                    model_file_extract(archive_path, target_path)
+
+                # Verify error message
+                assert "missing_model.onnx" in str(exc_info.value)
+                assert "not found in archive" in str(exc_info.value)
+            finally:
+                archive_path.unlink()
+                meta_path.unlink()

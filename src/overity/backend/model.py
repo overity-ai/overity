@@ -30,3 +30,21 @@ def list_models(program_path: Path | str):
     models, errors = st.models()
 
     return models, errors
+
+
+def model_file_extract(program_path: Path | str, slug: str, target_folder: Path):
+    """Extract the model file of a given model slug to a target folder
+
+    The model archive file contains the model file, and additional metadata
+    and attachments. Only the model file is extracted to the target folder.
+
+    Returns:
+        A tuple of (metadata, path to the extracted model file)
+    """
+
+    program_path = Path(program_path).resolve()
+
+    log.info(f"Extract model file for model {slug} from program {program_path}")
+    st = LocalStorage(program_path)
+
+    return st.model_file_get(slug, target_folder)

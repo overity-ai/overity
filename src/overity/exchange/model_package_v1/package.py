@@ -157,3 +157,38 @@ def model_load(
             }
 
     return meta, attachments
+
+
+def model_file_extract(
+    archive_path: Path, target_folder: Path
+) -> tuple[MLModelMetadata, Path]:
+    """Load model metadata from archive, and extract only the model file to target_folder
+
+    Returns:
+        A tuple of (metadata, path to the extracted model file)
+    """
+
+    archive_path = Path(archive_path)
+    target_folder = Path(target_folder)
+
+    with tarfile.open(archive_path, "r:gz") as archive:
+        meta = _process_metadata(archive_path, archive)
+
+        try:
+            model_file = archive.getmember(meta.model_file)
+        except KeyError:
+            raise MalformedModelPackage(
+                archive_path,
+                f"Indicated model_file, '{meta.model_file}', is not found in archive",
+            )
+
+        target_path = target_folder / meta.model_file
+
+        with (
+            open(target_path, "wb") as ftarget,
+            archive.extractfile(model_file) as fmod,
+        ):
+            ftarget.write(fmod.read())
+            ftarget.flush()
+
+    return meta, target_path
