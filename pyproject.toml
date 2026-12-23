@@ -39,6 +39,12 @@ dependencies = [
     "toml>=0.10.2",
 ]
 
+## Optional dependency groups
+## Users can install extra features with, e.g., "overity[netron]"
+
+[project.optional-dependencies]
+netron = ["netron>=8.0.1"]
+
 [project.urls]
 Documentation = "https://overity.ai"
 Issues        = "https://github.com/fdmysterious/overity/issues"
@@ -142,3 +148,11 @@ exclude_lines = [
 
 [tool.ruff.lint]
 ignore = ["BLE001"]
+
+## ---------------------------- Mypy
+
+## netron is an optional dependency, imported lazily in frontend commands
+
+[[tool.mypy.overrides]]
+module = "netron"
+ignore_missing_imports = true

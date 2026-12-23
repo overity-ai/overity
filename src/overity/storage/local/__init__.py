@@ -918,6 +918,16 @@ class LocalStorage(StorageBackend):
 
         return pkginfo, sha256, attachments
 
+    def model_file_get(
+        self, slug: str, target_folder: Path
+    ) -> tuple[MLModelMetadata, Path]:
+        fpath = self._model_path(slug)
+
+        if not fpath.is_file():
+            raise ModelNotFound(slug)
+
+        return ml_package.model_file_extract(fpath, target_folder)
+
     def model_store(self, slug: str, pkg: MLModelPackage):
         fpath = self._model_path(slug)  # Get path for target archive
         sha256 = ml_package.package_archive_create(pkg, fpath)

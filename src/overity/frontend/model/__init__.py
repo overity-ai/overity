@@ -13,9 +13,9 @@ Command subgroup for models related manipulations
 
 from argparse import ArgumentParser, Namespace
 
-from overity.frontend.model import list_cmd
+from overity.frontend.model import list_cmd, view_cmd
 
-CLI_SUBCOMMANDS = {list_cmd}
+CLI_SUBCOMMANDS = {list_cmd, view_cmd}
 
 
 def setup_parser(parser: ArgumentParser):

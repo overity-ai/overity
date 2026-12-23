@@ -3,10 +3,10 @@ revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
-    "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version >= '3.15' and sys_platform == 'emscripten'",
-    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version >= '3.15' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'win32'",
+    "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version < '3.14' and sys_platform == 'win32'",
     "python_full_version < '3.14' and sys_platform == 'emscripten'",
@@ -1301,6 +1301,14 @@ wheels = [
 ]
 
 [[package]]
+name = "netron"
+version = "9.4.1"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2c/2a/78cbd10432255f7cfd5573262bc13cbca88331e58595a0cd36d3fa756bcc/netron-9.4.1-py3-none-any.whl", hash = "sha256:44da71342c4deada4a59a603432103955b6a975e8ed2abb4464af3ad058baecc", size = 3784945, upload-time = "2026-12-18T15:39:42.386Z" },
+]
+
+[[package]]
 name = "numpy"
 version = "2.5.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1387,6 +1395,11 @@ dependencies = [
     { name = "toml" },
 ]
 
+[package.optional-dependencies]
+netron = [
+    { name = "netron" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "black" },
@@ -1427,11 +1440,13 @@ requires-dist = [
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "nbformat", specifier = ">=5.11.1" },
+    { name = "netron", marker = "extra == 'netron'", specifier = ">=8.0.1" },
     { name = "pandas", specifier = ">=3.0.6" },
     { name = "parsimonious", specifier = ">=0.11.0" },
     { name = "plotly", specifier = ">=7.1.0" },
     { name = "toml", specifier = ">=0.10.2" },
 ]
+provides-extras = ["netron"]
 
 [package.metadata.requires-dev]
 dev = [

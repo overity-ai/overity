@@ -239,6 +239,14 @@ class StorageBackend(ABC):
         """Load a model package. Returns (metadata, sha256_hash, attachments)"""
 
     @abstractmethod
+    def model_file_get(
+        self, slug: str, target_folder: Path
+    ) -> tuple[MLModelMetadata, Path]:
+        """Extract the model file of a given model slug into the target folder.
+
+        Returns (metadata, path to the extracted model file)"""
+
+    @abstractmethod
     def model_store(self, slug: str, package: MLModelPackage):
         """Store a model. Shall return the hash of stored model."""
 
