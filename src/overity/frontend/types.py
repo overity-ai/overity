@@ -15,6 +15,7 @@ from argparse import ArgumentError
 
 from overity.model.general_info.method import MethodKind
 from overity.model.report import MethodReportKind
+from overity.model.traceability import ArtifactKind
 
 
 def parse_method_kind(x: str):
@@ -57,3 +58,16 @@ def parse_report_kind(x: str):
 
     else:
         raise ArgumentError(None, f"Invalid report kind: {x}")
+
+
+def parse_precipitate_kind(x: str):
+    """Parse precipitate kind from string argument."""
+
+    if x in {"model", "mdl"}:
+        return ArtifactKind.Model
+
+    elif x in {"dataset", "ds"}:
+        return ArtifactKind.Dataset
+
+    else:
+        raise ArgumentError(None, f"Invalid precipitate kind: {x}")

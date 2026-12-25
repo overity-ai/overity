@@ -21,9 +21,19 @@ from overity.frontend import (
     model,
     program,
     report,
+    trace,
 )
 
-CLI_GROUPS = {program, method, model, inference_agent, bench, report, dataset}
+CLI_GROUPS = {
+    program,
+    method,
+    model,
+    inference_agent,
+    bench,
+    report,
+    dataset,
+    trace,
+}
 
 
 def main():

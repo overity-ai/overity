@@ -175,6 +175,14 @@ class LocalStorage(StorageBackend):
     def _agent_path(self, slug: str):
         return self.agents_folder / f"{slug}.tar.gz"
 
+    def model_package_path(self, slug: str):
+        """Get the path of the stored package archive for a model"""
+        return self._model_path(slug)
+
+    def dataset_package_path(self, slug: str):
+        """Get the path of the stored package archive for a dataset"""
+        return self._dataset_path(slug)
+
     def method_run_report_path(self, run_uuid: str, method_kind: MethodKind):
         if method_kind == MethodKind.TrainingOptimization:
             return self._optimization_report_path(run_uuid)

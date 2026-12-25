@@ -5,9 +5,14 @@ Unit tests for overity.frontend.types module
 import pytest
 from argparse import ArgumentError
 
-from overity.frontend.types import parse_method_kind, parse_report_kind
+from overity.frontend.types import (
+    parse_method_kind,
+    parse_precipitate_kind,
+    parse_report_kind,
+)
 from overity.model.general_info.method import MethodKind
 from overity.model.report import MethodReportKind
+from overity.model.traceability import ArtifactKind
 
 
 class TestParseMethodKind:
@@ -285,3 +290,29 @@ class TestParseFunctionsIntegration:
         with pytest.raises(ArgumentError) as exc_info:
             parse_report_kind("xyz")
         assert "Invalid report kind: xyz" in str(exc_info.value)
+
+
+class TestParsePrecipitateKind:
+    """Test cases for parse_precipitate_kind function."""
+
+    def test_parse_precipitate_kind_model(self):
+        """Test parsing model precipitate kind."""
+        assert parse_precipitate_kind("model") == ArtifactKind.Model
+
+    def test_parse_precipitate_kind_model_short_form(self):
+        """Test parsing model precipitate kind with short form."""
+        assert parse_precipitate_kind("mdl") == ArtifactKind.Model
+
+    def test_parse_precipitate_kind_dataset(self):
+        """Test parsing dataset precipitate kind."""
+        assert parse_precipitate_kind("dataset") == ArtifactKind.Dataset
+
+    def test_parse_precipitate_kind_dataset_short_form(self):
+        """Test parsing dataset precipitate kind with short form."""
+        assert parse_precipitate_kind("ds") == ArtifactKind.Dataset
+
+    def test_error_message_is_descriptive(self):
+        """Test that error messages are descriptive and helpful."""
+        with pytest.raises(ArgumentError) as exc_info:
+            parse_precipitate_kind("xyz")
+        assert "Invalid precipitate kind: xyz" in str(exc_info.value)
