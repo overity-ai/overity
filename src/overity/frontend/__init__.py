@@ -22,6 +22,7 @@ from overity.frontend import (
     program,
     report,
     trace,
+    util,
 )
 
 CLI_GROUPS = {
@@ -33,6 +34,7 @@ CLI_GROUPS = {
     report,
     dataset,
     trace,
+    util,
 }
 
 
