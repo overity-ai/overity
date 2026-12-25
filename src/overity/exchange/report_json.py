@@ -14,13 +14,18 @@ Overity.ai report encoder/decoder
 from __future__ import annotations
 
 import base64
+import copy
 import json
+import logging
+import shutil
 import zlib
 from datetime import datetime as dt
 from pathlib import Path
 from typing import Any
 
 import plotly.graph_objects
+import plotly.graph_objs.layout
+import plotly.graph_objs.layout.template
 import plotly.io
 
 from overity.model.general_info.method import MethodAuthor, MethodInfo, MethodKind
@@ -40,6 +45,8 @@ from overity.model.traceability import (
     ArtifactLink,
     ArtifactLinkKind,
 )
+
+log = logging.getLogger("exchange.report_json")
 
 # --------------------------- Encoder
 
@@ -254,7 +261,247 @@ def _parse_graph(data: str) -> plotly.graph_objects.Figure:
 
 
 def _parse_graphs(data: dict[str, str]):
-    return {graph_id: _parse_graph(graph_data) for graph_id, graph_data in data.items()}
+    output = {}
+
+    for graph_id, graph_data in data.items():
+        try:
+            output[graph_id] = _parse_graph(graph_data)
+        except ValueError:
+            # The graph may have been created with another plotly version, with
+            # unsupported figures. Use an empty figure instead, so that the rest
+            # of the report can still be loaded
+            log.warning(
+                f"Failed to load graph '{graph_id}' with current plotly version,"
+                " using an empty figure instead"
+            )
+            output[graph_id] = plotly.graph_objects.Figure()
+
+    return output
+
+
+# --------------------------- Graph migration
+
+# Mapbox-based trace types removed in plotly 6, and their maplibre counterparts
+_RENAMED_TRACE_TYPES = {
+    "scattermapbox": "scattermap",
+    "choroplethmapbox": "choroplethmap",
+    "densitymapbox": "densitymap",
+}
+
+
+def migrate_graph_data(fig_data: dict[str, Any]) -> dict[str, Any]:
+    """Migrate an encoded plotly figure to the current plotly version format
+
+    The input dict is not modified, a migrated copy is returned.
+
+    The following migrations are applied:
+
+    - Remove template data entries that are not supported anymore. Template
+      data entries only hold default style information for trace types
+    - Migrate mapbox-based elements to their maplibre counterparts, as
+      plotly 6 removed mapbox-based traces and layout sections. Properties
+      that are not supported by the maplibre counterparts are removed
+    - Remove template layout entries that are not supported anymore
+    """
+
+    data = copy.deepcopy(fig_data)
+
+    layout = data.get("layout")
+
+    if isinstance(layout, dict):
+        # -> Migrate the template section
+        template = layout.get("template")
+
+        if isinstance(template, dict):
+            # --> Template data entries
+            template_data = template.get("data")
+
+            if isinstance(template_data, dict):
+                valid_props = plotly.graph_objs.layout.template.Data._valid_props
+
+                for key in [k for k in template_data if k not in valid_props]:
+                    del template_data[key]
+
+            # --> Template layout entries
+            template_layout = template.get("layout")
+
+            if isinstance(template_layout, dict):
+                if "mapbox" in template_layout and "map" not in template_layout:
+                    template_layout["map"] = template_layout.pop("mapbox")
+
+                valid_props = plotly.graph_objects.Layout._valid_props
+
+                for key in [k for k in template_layout if k not in valid_props]:
+                    del template_layout[key]
+
+        # -> Migrate mapbox-based traces
+        traces = data.get("data")
+
+        if isinstance(traces, list):
+            for trace in traces:
+                if not isinstance(trace, dict):
+                    continue
+
+                trace_type = trace.get("type")
+
+                if trace_type in _RENAMED_TRACE_TYPES:
+                    new_type = _RENAMED_TRACE_TYPES[trace_type]
+                    trace["type"] = new_type
+
+                    # Remove trace properties that are not supported by the
+                    # new trace type
+                    trace_cls = getattr(plotly.graph_objects, new_type.title(), None)
+
+                    if trace_cls is not None and hasattr(trace_cls, "_valid_props"):
+                        invalid_keys = [
+                            k
+                            for k in trace
+                            if k != "type" and k not in trace_cls._valid_props
+                        ]
+
+                        for key in invalid_keys:
+                            del trace[key]
+
+        # -> Migrate the layout mapbox section
+        if "mapbox" in layout and "map" not in layout:
+            layout["map"] = layout.pop("mapbox")
+
+        # -> Remove properties that are not supported by the maplibre map
+        # section
+        map_section = layout.get("map")
+
+        if isinstance(map_section, dict):
+            valid_props = plotly.graph_objs.layout.Map._valid_props
+
+            for key in [k for k in map_section if k not in valid_props]:
+                del map_section[key]
+
+    return data
+
+
+def _migrate_and_load(fig_data: dict[str, Any]) -> dict[str, Any] | None:
+    """Migrate figure data and return a version that can be loaded with the
+    current plotly version, or None if loading still fails
+    """
+
+    migrated = migrate_graph_data(fig_data)
+
+    try:
+        plotly.io.from_json(json.dumps(migrated))
+        return migrated
+    except ValueError:
+        pass
+
+    # The figure still fails to load: drop the whole template section, which
+    # only holds default style information, and try again
+    escalated = copy.deepcopy(migrated)
+
+    layout = escalated.get("layout")
+
+    if isinstance(layout, dict):
+        layout.pop("template", None)
+
+    try:
+        plotly.io.from_json(json.dumps(escalated))
+        return escalated
+    except ValueError:
+        return None
+
+
+def _exc_msg(exc: Exception) -> str:
+    """Get a short, one line message for an exception"""
+
+    lines = str(exc).splitlines()
+    return lines[0] if lines else repr(exc)
+
+
+def _decode_graph_blob(blob: str) -> dict[str, Any]:
+    gz_bytes = base64.b64decode(blob)
+    json_str = zlib.decompress(gz_bytes).decode("utf-8")
+
+    return json.loads(json_str)
+
+
+def _encode_graph_data(fig_data: dict[str, Any]) -> str:
+    json_str = json.dumps(fig_data)
+    gz_data = zlib.compress(json_str.encode("utf-8"))
+
+    return base64.b64encode(gz_data).decode("ascii")
+
+
+def migrate_report_graphs(
+    path: Path, backup: bool = False, dry_run: bool = False
+) -> dict[str, Any]:
+    """Migrate the graphs of a report file to the current plotly version format
+
+    Only graphs that can be loaded with the current plotly version after
+    migration are rewritten. Graphs that fail to load, whatever the reason,
+    are left untouched: the report loader falls back to an empty figure
+    for those.
+
+    Args:
+        path: Path to the report json file
+        backup: If True, write a backup of the original file as
+                '<report>.json.bak' before rewriting it
+        dry_run: If True, do not modify any file, only compute what would
+                 be migrated
+
+    Returns:
+        A dict with statistics: 'graphs' (total graph count), 'migrated'
+        (count of migrated graphs), 'failed' (count of graphs that still
+        fail to load after migration), and 'changed' (True if the report
+        file has been migrated, or would be with dry_run disabled)
+    """
+
+    path = Path(path)
+    log.info(f"Migrate graphs of report file {path!s}")
+
+    with open(path) as fhandle:
+        data = json.load(fhandle)
+
+    stats = {"graphs": 0, "migrated": 0, "failed": 0, "changed": False}
+
+    graphs = data.get("graphs", {})
+    stats["graphs"] = len(graphs)
+
+    for graph_id, blob in graphs.items():
+        try:
+            # -> Decode the graph blob
+            fig_data = _decode_graph_blob(blob)
+
+            # -> Migrate the figure data, falling back to dropping the whole
+            # template section if the migrated figure still fails to load
+            migrated = _migrate_and_load(fig_data)
+
+            if migrated is None:
+                raise ValueError(
+                    "Graph still fails to load with current plotly version after migration"
+                )
+
+            # -> Rewrite the graph blob if migration changed something
+            if migrated != fig_data:
+                graphs[graph_id] = _encode_graph_data(migrated)
+                stats["migrated"] += 1
+                stats["changed"] = True
+
+        except Exception as exc:
+            log.warning(
+                f"Failed to migrate graph '{graph_id}' in {path!s}: {_exc_msg(exc)}"
+            )
+            stats["failed"] += 1
+            continue
+
+    # -> Rewrite the report file if needed
+    if stats["changed"] and not dry_run:
+        if backup:
+            backup_path = Path(str(path) + ".bak")
+            shutil.copy2(path, backup_path)
+            log.info(f"Backup of original report written to {backup_path!s}")
+
+        with open(path, "w") as fhandle:
+            json.dump(data, fhandle)
+
+    return stats
 
 
 def _parse_table(data: dict[str, Any]) -> Table:

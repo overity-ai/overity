@@ -14,6 +14,7 @@ Backend operations on reports
 import logging
 from pathlib import Path
 
+from overity.exchange import report_json
 from overity.model.report import MethodReportKind
 from overity.storage.local import LocalStorage
 
@@ -46,3 +47,44 @@ def list(pdir: Path, kind: MethodReportKind):
 def remove(pdir: Path, kind: MethodReportKind, identifier: str):
     st = LocalStorage(pdir)
     st.report_remove(kind, identifier)
+
+
+def list_all_report_files(pdir: Path):
+    """Get the paths of all report files stored in the program, whatever
+    their kind and status
+
+    Report kinds that are not implemented in the storage layer (experiment
+    reports for now) are simply skipped, as their folder is empty.
+    """
+
+    log.info(f"Get all report files for program in '{pdir}'")
+
+    st = LocalStorage(pdir)
+
+    folders = (
+        st.experiment_runs_folder,
+        st.preparation_reports_folder,
+        st.optimization_reports_folder,
+        st.execution_reports_folder,
+        st.analysis_reports_folder,
+    )
+
+    files = []
+
+    for folder in folders:
+        files.extend(sorted(folder.glob("*.json")))
+
+    return files
+
+
+def migrate_report_graphs(
+    report_path: Path, backup: bool = False, dry_run: bool = False
+) -> dict:
+    """Migrate the graphs of a report file to the current plotly version format
+
+    See `overity.exchange.report_json.migrate_report_graphs` for details.
+    """
+
+    return report_json.migrate_report_graphs(
+        report_path, backup=backup, dry_run=dry_run
+    )
