@@ -2,9 +2,13 @@
 Unit tests for report_json.py
 """
 
+import base64
+import json
+import logging
+import zlib
+
 import pytest
 import tempfile
-import json
 from pathlib import Path
 from datetime import datetime as dt
 
@@ -933,6 +937,141 @@ class TestReportJson:
                 assert result_table.caption == original_table.caption
                 assert result_table.columns == original_table.columns
                 assert result_table.rows == original_table.rows
+
+        finally:
+            temp_path.unlink()
+
+
+class TestGraphLoadFallback:
+    """Test the fallback to an empty figure when a graph cannot be loaded
+
+    Graphs are loaded with the plotly version installed on the system, which
+    may not be the one used when the report was written. A figure created by
+    an older plotly version may contain trace types or template elements that
+    are not supported anymore, and fail to load with a ValueError.
+    """
+
+    @staticmethod
+    def make_report(graphs) -> MethodReport:
+        method_info = MethodInfo(
+            slug="test-method",
+            kind=MethodKind.TrainingOptimization,
+            display_name="Test Method",
+            authors=[],
+            metadata={},
+            description="A test method",
+            path=Path("/path/to/method"),
+        )
+
+        report = MethodReport.default(
+            uuid="5e18d3e9-7f04-47ec-b1ff-f4ab63d487be",
+            program="test-program",
+            stage=MethodExecutionStage.Operation,
+            method_info=method_info,
+            date_started=dt(2026, 1, 1, 12, 0, 0),
+        )
+        report.status = MethodExecutionStatus.ExecutionSuccess
+        report.graphs = graphs
+
+        return report
+
+    @staticmethod
+    def tamper_graph_blob(encoded: str) -> str:
+        """Re-encode a graph blob with an invalid trace property
+
+        This simulates a figure written by another plotly version, that cannot
+        be loaded with the current one
+        """
+
+        gz_bytes = base64.b64decode(encoded)
+        fig_data = json.loads(zlib.decompress(gz_bytes).decode("utf-8"))
+        fig_data["data"][0]["definitely_not_a_plotly_prop"] = 42
+
+        tampered = zlib.compress(json.dumps(fig_data).encode("utf-8"))
+        return base64.b64encode(tampered).decode("ascii")
+
+    @pytest.mark.skipif(not PLOTLY_AVAILABLE, reason="plotly not available")
+    def test_unloadable_graph_falls_back_to_empty_figure(self, caplog):
+        """Test that a graph that fails to load is replaced by an empty figure"""
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(x=[1, 2], y=[3, 4], mode="lines+markers"))
+
+        report = self.make_report(graphs={"test_graph": fig})
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+            temp_path = Path(f.name)
+
+        try:
+            to_file(report, temp_path)
+
+            # Tamper the encoded graph to make it unloadable
+            with open(temp_path) as fhandle:
+                data = json.load(fhandle)
+
+            data["graphs"]["test_graph"] = self.tamper_graph_blob(
+                data["graphs"]["test_graph"]
+            )
+
+            with open(temp_path, "w") as fhandle:
+                json.dump(data, fhandle)
+
+            with caplog.at_level(logging.WARNING):
+                result = from_file(temp_path)
+
+            # The report loads, with an empty figure for the broken graph
+            assert result.graphs is not None
+            assert "test_graph" in result.graphs
+
+            broken_graph = result.graphs["test_graph"]
+            assert isinstance(broken_graph, Figure)
+            assert len(broken_graph.data) == 0
+
+            # A warning is emitted, naming the graph identifier
+            assert "test_graph" in caplog.text
+
+        finally:
+            temp_path.unlink()
+
+    @pytest.mark.skipif(not PLOTLY_AVAILABLE, reason="plotly not available")
+    def test_other_graphs_still_load(self, caplog):
+        """Test that other graphs are not affected by a broken one"""
+        fig_ok = go.Figure()
+        fig_ok.add_trace(go.Scatter(x=[1, 2], y=[3, 4]))
+
+        fig_broken = go.Figure()
+        fig_broken.add_trace(go.Scatter(x=[1, 2], y=[5, 6]))
+
+        report = self.make_report(graphs={"graph_ok": fig_ok, "graph_broken": fig_broken})
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+            temp_path = Path(f.name)
+
+        try:
+            to_file(report, temp_path)
+
+            with open(temp_path) as fhandle:
+                data = json.load(fhandle)
+
+            data["graphs"]["graph_broken"] = self.tamper_graph_blob(
+                data["graphs"]["graph_broken"]
+            )
+
+            with open(temp_path, "w") as fhandle:
+                json.dump(data, fhandle)
+
+            with caplog.at_level(logging.WARNING):
+                result = from_file(temp_path)
+
+            # The valid graph is loaded intact
+            assert len(result.graphs["graph_ok"].data) == 1
+            assert list(result.graphs["graph_ok"].data[0].x) == [1, 2]
+
+            # The broken graph is an empty figure
+            assert len(result.graphs["graph_broken"].data) == 0
+
+            # Only the broken graph triggers a warning
+            assert "graph_broken" in caplog.text
+            assert "graph_ok" not in caplog.text
 
         finally:
             temp_path.unlink()

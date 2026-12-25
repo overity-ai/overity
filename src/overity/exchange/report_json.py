@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import zlib
 from datetime import datetime as dt
 from pathlib import Path
@@ -40,6 +41,8 @@ from overity.model.traceability import (
     ArtifactLink,
     ArtifactLinkKind,
 )
+
+log = logging.getLogger("exchange.report_json")
 
 # --------------------------- Encoder
 
@@ -254,7 +257,22 @@ def _parse_graph(data: str) -> plotly.graph_objects.Figure:
 
 
 def _parse_graphs(data: dict[str, str]):
-    return {graph_id: _parse_graph(graph_data) for graph_id, graph_data in data.items()}
+    output = {}
+
+    for graph_id, graph_data in data.items():
+        try:
+            output[graph_id] = _parse_graph(graph_data)
+        except ValueError:
+            # The graph may have been created with another plotly version, with
+            # unsupported figures. Use an empty figure instead, so that the rest
+            # of the report can still be loaded
+            log.warning(
+                f"Failed to load graph '{graph_id}' with current plotly version,"
+                " using an empty figure instead"
+            )
+            output[graph_id] = plotly.graph_objects.Figure()
+
+    return output
 
 
 def _parse_table(data: dict[str, Any]) -> Table:
